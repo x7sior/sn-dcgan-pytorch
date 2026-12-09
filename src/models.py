@@ -46,7 +46,7 @@ class Generator(nn.Module):
 
         def block(in_c, out_c, kernel_size=4, stride=2, padding=1):
             return nn.Sequential(
-                nn.ConvTranspose2d(in_c, out_c, kernel_size, stride, padding, bias=False),  # в BatchNorm смещение отбрасывается
+                nn.ConvTranspose2d(in_c, out_c, kernel_size, stride, padding, bias=False),  # bias не нужен — BatchNorm сразу вычитает среднее
                 nn.BatchNorm2d(out_c),  # на этапе обучения нормирует значения относительно среднего значения и СКО по батчу, после обучения используются статистики, полученные во время обучения
                 # ReLU, чтобы у сети была возможность выключать некоторые признаки, дабы строить выраженную картину 
                 nn.ReLU(inplace=True),  # max(0, x), inplace=True — изменяет входные данные, а не создаёт новый тензор
@@ -75,6 +75,17 @@ def add_spectral_norm(m):
 
 
 def weights_init(m):
+    """
+    Инициализирует веса слоя, как в DCGAN (Radford et al., 2015). Применяется через `model.apply`.
+
+    Свёртки: веса из N(0, 0.02), смещения нулевые.
+    BatchNorm: масштаб из N(1, 0.02) — около единицы, чтобы на старте нормализация почти не искажала сигнал.
+
+    Parameters
+    ----------
+    m : nn.Module
+        Слой модели.
+    """
     if isinstance(m, (nn.Conv2d, nn.ConvTranspose2d)):
         nn.init.normal_(m.weight, 0.0, 0.02)
         if m.bias is not None:
@@ -93,14 +104,42 @@ def create_models(
         lr_D: float = 4e-4,
         lr_G: float = 1e-4
 ):
-    D = Discriminator(nc=nc, ndf=ndf).to(device)
+    """
+    Создаёт дискриминатор, генератор и их оптимизаторы.
+
+    Spectral norm только в D: он ограничивает его константу Липшица, а в G стабилизацию даёт BatchNorm.
+
+    Parameters
+    ----------
+    nc : int, optional
+        Количество каналов картинки. По умолчанию 3.
+    nz : int, optional
+        Размерность шума. По умолчанию 128.
+    ndf, ngf : int, optional
+        Базовое число фильтров D и G. По умолчанию 32.
+    lr_D, lr_G : float, optional
+        Шаги обучения D и G. По умолчанию 4e-4 и 1e-4.
+
+    Returns
+    -------
+    D, G : nn.Module
+        Дискриминатор и генератор на `device`.
+    opt_D, opt_G : torch.optim.Adam
+        Оптимизаторы с betas=(0.0, 0.9).
+
+    Notes
+    -----
+    beta_1 = 0, как в SN-GAN (Miyato et al., 2018): цель у G и D постоянно смещается,
+    и импульс тянул бы шаг в устаревшем направлении.
+    """
+    D =Discriminator(nc=nc, ndf=ndf).to(device)
     D.apply(weights_init)
     D.apply(add_spectral_norm)
     G = Generator(nc=nc, nz=nz, ngf=ngf).to(device)
     G.apply(weights_init)
 
     # Параметры оптимизаторов:
-    # У дискриминатора шаг больше, чтобы он мог быстрее адаптироваться к изменениям гененратора (TTUR — Two Time-Scale Update Rule)
+    # У дискриминатора шаг больше, чтобы он мог быстрее адаптироваться к изменениям генератора (TTUR — Two Time-Scale Update Rule)
     # Поскольку модели обучаются параллельно, градиенты с предыдущих шагов быстро становятся неактуальными.
     # beta_1 — коэффициент усреднения градиента. Влияет на значимость предыдущих градиентов при выборе направления
     # beta_2 — коэффициент усреднения квадрата градиента. Влияет на значимость предыдущих градиентов при выборе масштаба нормировки

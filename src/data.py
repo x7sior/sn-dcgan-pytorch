@@ -96,7 +96,7 @@ class CustomDataset(torch.utils.data.Dataset):
         return img       
 
 
-def create_dataloader(batch_size: int = 160):
+def create_dataloader(batch_size: int = 128):
     """Создаёт и возвращает загрузчик данных"""
     images_uint8 = torch.load(PROCESSED_DATA_PATH, weights_only=True)
     train_ds = CustomDataset(images_uint8, hflip_p=0.5)

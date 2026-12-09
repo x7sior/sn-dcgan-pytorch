@@ -34,6 +34,8 @@ numpy==2.5.2
     #   contourpy
     #   matplotlib
     #   opencv-python
+    #   pytorch-fid
+    #   scipy
     #   torchvision
 opencv-python==5.0.0.93
     # via -r requirements.in
@@ -42,11 +44,16 @@ packaging==26.3
 pillow==12.3.0
     # via
     #   matplotlib
+    #   pytorch-fid
     #   torchvision
 pyparsing==3.3.2
     # via matplotlib
 python-dateutil==2.9.0.post0
     # via matplotlib
+pytorch-fid==0.3.0
+    # via -r requirements.in
+scipy==1.18.1
+    # via pytorch-fid
 six==1.17.0
     # via python-dateutil
 sympy==1.14.0
@@ -54,9 +61,12 @@ sympy==1.14.0
 torch==2.13.0
     # via
     #   -r requirements.in
+    #   pytorch-fid
     #   torchvision
 torchvision==0.28.0
-    # via -r requirements.in
+    # via
+    #   -r requirements.in
+    #   pytorch-fid
 tqdm==4.70.0
     # via -r requirements.in
 typing-extensions==4.16.0

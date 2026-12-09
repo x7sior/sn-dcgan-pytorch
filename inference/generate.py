@@ -1,3 +1,13 @@
+"""
+Генерация картинок обученным генератором. Не зависит от src/ — достаточно этого файла и весов.
+
+Веса кладутся в inference/weights/ через `src.export_weights`.
+
+Examples
+--------
+>>> G = create_generator('generator.pt')
+>>> generate_images(G, num_images=16, show_images=True, save_dir_name='run_1')
+"""
 import os
 
 import torch
@@ -15,6 +25,7 @@ IMAGES_DIR = INFERENCE_DIR / 'images'
 
 
 class Generator(nn.Module):
+    """Копия Generator из src/models.py (архитектура должна совпадать); пояснения к слоям — там."""
     def __init__(
             self,
             nc: int = 3,  # количество каналов
@@ -25,10 +36,9 @@ class Generator(nn.Module):
 
         def block(in_c, out_c, kernel_size=4, stride=2, padding=1):
             return nn.Sequential(
-                nn.ConvTranspose2d(in_c, out_c, kernel_size, stride, padding, bias=False),  # в BatchNorm смещение отбрасывается
-                nn.BatchNorm2d(out_c),  # на этапе обучения нормирует значения относительно среднего значения и СКО по батчу, после обучения используются статистики, полученные во время обучения
-                # ReLU, чтобы у сети была возможность выключать некоторые признаки, дабы строить выраженную картину 
-                nn.ReLU(inplace=True),  # max(0, x), inplace=True — изменяет входные данные, а не создаёт новый тензор
+                nn.ConvTranspose2d(in_c, out_c, kernel_size, stride, padding, bias=False),
+                nn.BatchNorm2d(out_c),
+                nn.ReLU(inplace=True),
             )
 
         self.layers = nn.Sequential(
@@ -53,7 +63,7 @@ def create_generator(name: str = 'generator.pt'):
     generator = torch.load(weights_path, map_location='cpu', weights_only=True)
     G = Generator(nc=generator['nc'], nz=generator['nz'], ngf=generator['ngf']).to(device)
     G.load_state_dict(generator['state_dict'])
-    G.nz = generator['nz']
+    G.nz = generator['nz']  # Generator сам nz не хранит, а generate_images нужна размерность шума
     G.eval()
     return G
 
@@ -76,7 +86,7 @@ def generate_images(
     show_images : bool, optional
         Отрисовывать ли результат. По умолчанию False.
     save_dir_name : str or None, optional
-        Название папки для сохранения изобраений. Если пустое или None — изображения не сохраняются. По умолчанию None.
+        Название папки для сохранения изображений. Если пустое или None — изображения не сохраняются. По умолчанию None.
     """
     model.eval()
     noise = torch.randn(num_images, model.nz, 1, 1, device=device)

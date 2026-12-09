@@ -1,135 +1,113 @@
 # SN-DCGAN PyTorch
 
-DCGAN со спектральной нормализацией дискриминатора (Spectral Normalization) для генерации изображений лиц 256x256.
+DCGAN со спектральной нормализацией дискриминатора для генерации лиц 256×256.
 
-## Архитектура
+![Случайные лица, сгенерированные итоговой моделью](assets/samples.png)
 
-- **Discriminator** — свёрточная сеть с `LeakyReLU`, веса свёрточных слоёв нормализованы через `spectral_norm` (ограничивает константу Липшица, делает hinge-loss осмысленным и стабилизирует обучение).
-- **Generator** — сеть из `ConvTranspose2d` + `BatchNorm2d` + `ReLU`, вход — шум `nz`-мерности, выход — изображение `256x256` в диапазоне `[-1, 1]` (`Tanh`).
-- **Loss** — hinge loss.
-- **Оптимизация** — Adam с разными learning rate для генератора и дискриминатора (TTUR — Two Time-Scale Update Rule).
+*Случайная выборка, без отбора: G_ema, эпоха 3940.*
 
-## Структура проекта
+**FID 26.1** — G_ema, 10k сгенерированных картинок против статистик всего датасета.
 
-```
-sn-dcgan-pytorch/
-├── src/                    # обучение
-│   ├── config.py           # гиперпараметры (для default_config=False)
-│   ├── data.py              # предобработка данных и DataLoader
-│   ├── models.py            # Discriminator, Generator, create_models
-│   ├── paths.py              # пути проекта
-│   ├── train.py               # цикл обучения, чекпоинты
-│   └── export_weights.py       # выгрузка весов генератора для инференса
-├── inference/                # инференс (изолирован от src, см. ниже)
-│   └── generate.py
-├── data/
-│   ├── raw/                  # исходные изображения
-│   ├── cache/                # закэшированные обработанные изображения (.pt)
-│   └── processed/            # готовый тензор датасета
-├── checkpoints/              # чекпоинты обучения (latest_checkpoint.pt — через Git LFS)
-├── samples/                  # сэмплы генератора по эпохам
-├── pipeline.ipynb              # ноутбук: подготовка данных → обучение → экспорт → генерация
-├── requirements.in / requirements.txt   # зависимости (pip)
-└── environment.yml / environment-cuda.yml  # зависимости (conda, CPU / GPU)
-```
+## Модель и обучение
 
-> `inference/generate.py` содержит собственную копию класса `Generator`, независимую от `src/models.py` — сделано намеренно, чтобы инференс не тянул за собой обучающие зависимости и не ломался при изменениях в `src`.
+- **Generator** — `ConvTranspose2d` + `BatchNorm2d` + `ReLU`, шум 128 → изображение 256×256, выход `Tanh`.
+- **Discriminator** — `Conv2d` + `LeakyReLU(0.2)`, спектральная нормализация всех свёрток.
+- **Loss** — hinge.
+- **Оптимизация** — Adam, β = (0, 0.9); TTUR (lr D в 4 раза выше lr G) и несколько шагов D на шаг G.
+- **EMA весов генератора** — для инференса берутся сглаженные веса.
+- **FID** во время обучения каждые `fid_every` эпох, для G и G_ema.
 
-## Установка окружения
+Итоговые гиперпараметры ([src/config.py](src/config.py)):
 
-Выбрать один из вариантов.
+| Параметр | Значение |
+|---|---|
+| lr D / G | 8e-5 / 2e-5 |
+| шагов D на шаг G (`n_critic`) | 4 |
+| batch | 128 |
+| EMA decay | 0.999 |
+| `nz` / `ngf` / `ndf` | 128 / 32 / 32 |
+| аугментация | горизонтальное отражение, p = 0.5 |
+| эпох | 3940 |
 
-**venv + pip:**
-```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
+Датасет — 40k изображений из [FFHQ](https://github.com/NVlabs/ffhq-dataset) (CC BY-NC-SA 4.0), кроп по центру и ресайз до 256×256.
 
-**conda (CPU):**
-```powershell
-conda env create -f environment.yml
-conda activate sn-dcgan-pytorch
-```
+## Генерация
 
-**conda (GPU/CUDA):**
-```powershell
-conda env create -f environment-cuda.yml
-conda activate sn-dcgan-pytorch-cuda
-```
-
-### Git LFS
-
-Актуальный чекпоинт (`checkpoints/latest_checkpoint.pt`, обучен на 2000 эпох) хранится через [Git LFS](https://git-lfs.com/) — обычный git его не потянет за раз. Перед клонированием репозитория нужно установить Git LFS:
-```powershell
-git lfs install
-git clone <url>
-```
-Если репозиторий уже склонирован обычным `git clone` (без LFS) — файл чекпоинта будет текстовым указателем вместо реальных весов. Подтянуть содержимое:
-```powershell
-git lfs pull
-```
-
-## Подготовка данных
-
-1. Положить исходные изображения в `data/raw/`.
-2. Обработать и закэшировать (кроп по центру до квадрата, ресайз до `image_size`, BGR → RGB):
-   ```python
-   from src.data import preprocess_and_cache
-   preprocess_and_cache()
+1. Окружение (Python 3.12), любой из вариантов:
+   ```bash
+   pip install -r requirements.txt
+   conda env create -f environment.yml        # CPU
+   conda env create -f environment-cuda.yml   # GPU
    ```
-3. Упаковать кэш в единый тензор датасета:
+2. Скачать `generator.pt` из [Releases](https://github.com/x7sior/sn-dcgan-pytorch/releases/latest) в `inference/weights/`.
+3. Сгенерировать:
    ```python
-   from src.data import pack_cache_to_tensor
-   pack_cache_to_tensor(name='flickr_faces_40k')
+   from inference.generate import create_generator, generate_images
+
+   G = create_generator()  # inference/weights/generator.pt
+   generate_images(G, num_images=16, show_images=True, save_dir_name='batch_1')  # -> inference/images/batch_1/
    ```
-   Итоговый путь к тензору задаётся в `src/paths.py` (`PROCESSED_DATA_PATH`).
+
+`inference/` не импортирует ничего из `src/`: у него своя копия `Generator`, чтобы инференс не тянул обучающий код.
 
 ## Обучение
 
+Весь цикл собран в [pipeline.ipynb](pipeline.ipynb).
+
+**Данные.** Положить изображения в `data/raw/`, затем:
+```python
+from src.data import preprocess_and_cache, pack_cache_to_tensor
+
+preprocess_and_cache()             # кроп, ресайз, кэш в data/cache/
+pack_cache_to_tensor(name='pack')  # единый uint8-тензор data/processed/pack.pt
+```
+Имя тензора должно совпадать с `PROCESSED_DATA_PATH` в [src/paths.py](src/paths.py).
+
+**Запуск.**
 ```python
 from src.data import create_dataloader
-from src.train import train_cicle
+from src.train import train_cycle
 
-train_dl = create_dataloader(batch_size=160)
-train_cicle(
-    train_dl=train_dl,
-    num_epochs=2000,
-    load_checkpoint=True,   # False — обучение с нуля
-    default_config=True,    # False — гиперпараметры берутся из src/config.py
-    do_checkpoints=True,
-)
+train_dl = create_dataloader(batch_size=128)
+train_cycle(train_dl, num_epochs=4000, load_checkpoint=True, default_config=False)
 ```
+- `num_epochs` — целевое общее число эпох, а не сколько добавить к чекпоинту.
+- `default_config=False` — гиперпараметры из `src/config.py`; `True` — встроенные базовые значения (FID выключен).
+- Каждую эпоху сохраняются чекпоинт `checkpoints/latest_checkpoint.pt`, последние `num_checkpoints` бэкапов в `checkpoints/history/` и сэмплы из фиксированного шума в `samples/` и `samples/ema/`.
 
-Либо запустить как модуль:
-```powershell
-python -m src.train
-```
+То же из консоли: `python -m src.train`.
 
-Во время обучения:
-- каждый эпоха сохраняет чекпоинт в `checkpoints/latest_checkpoint.pt` и бэкапы в `checkpoints/history/` (не более `num_checkpoints` штук);
-- в `samples/` сохраняются картинки, сгенерированные из фиксированного шума, — удобно следить за прогрессом.
+**Графики:** `show_loss_history()` и `show_fid_history()` из `src.train`.
 
-История лоссов:
+**FID вручную:**
 ```python
-from src.train import show_loss_history
-show_loss_history()
+from src.fid import evaluate_checkpoint
+
+evaluate_checkpoint()                                          # последний чекпоинт
+evaluate_checkpoint('checkpoints/history/checkpoint_3940.pt')  # бэкап
+```
+Статистики датасета считаются один раз и кэшируются в `data/processed/fid_stats_<имя тензора>.npz`. Если содержимое датасета поменялось при том же имени — `compute_real_stats(force=True)`. Сравнивать можно только замеры с одинаковым `n_samples`.
+
+**Экспорт для инференса:** `export_weights()` из `src.export_weights` сохраняет в `inference/weights/generator.pt` EMA-веса и гиперпараметры генератора, без дискриминатора и оптимизаторов.
+
+## Структура
+
+```
+src/
+  config.py          гиперпараметры (default_config=False)
+  data.py            препроцессинг, кэш, DataLoader
+  models.py          Generator, Discriminator, create_models
+  train.py           цикл обучения, EMA, чекпоинты, графики
+  fid.py             FID: InceptionV3, статистики, замер чекпоинта
+  export_weights.py  экспорт генератора для инференса
+  paths.py           пути проекта
+inference/
+  generate.py        загрузка весов и генерация
+assets/              картинки для README
+pipeline.ipynb       данные -> обучение -> FID -> экспорт -> генерация
 ```
 
-## Экспорт весов для инференса
+## Ограничения
 
-```python
-from src.export_weights import export_weights
-export_weights(name='generator.pt')
-```
-Сохраняет только веса и гиперпараметры генератора (`inference/weights/generator.pt`), без дискриминатора и состояния оптимизаторов.
-
-## Генерация изображений
-
-```python
-from inference.generate import create_generator, generate_images
-
-G = create_generator(name='generator.pt')
-generate_images(G, num_images=32, show_images=True, save_dir_name='batch_1')
-```
-Сохранённые изображения попадают в `inference/images/<save_dir_name>/`.
+- FID вышел на плато около 26. Вероятно, упирается в ёмкость моделей: `ngf = ndf = 32`.
+- G_ema копирует статистики BatchNorm из G, а не пересчитывает их под свои веса, поэтому FID G_ema может быть немного завышен.

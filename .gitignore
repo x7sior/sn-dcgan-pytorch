@@ -1,5 +1,5 @@
 .vscode
-checkpoints/history/
+checkpoints/
 samples/
 data/
 inference/__pycache__
