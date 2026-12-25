@@ -50,6 +50,38 @@ DCGAN со спектральной нормализацией дискрими�
 
 `inference/` не импортирует ничего из `src/`: у него своя копия `Generator`, чтобы инференс не тянул обучающий код.
 
+## Запуск в Docker
+
+Сервис на FastAPI генерирует лица по HTTP-запросу. Образ собран на CPU-сборке PyTorch, GPU не нужен. В образ попадает только `inference/` с весами, обучающий код и данные туда не входят.
+
+**Готовый образ:**
+```bash
+docker run --rm -p 8000:8000 ghcr.io/x7sior/sn-dcgan:1.0
+```
+
+**Или собрать самостоятельно:**
+1. Скачать `generator.pt` из [Releases](https://github.com/x7sior/sn-dcgan-pytorch/releases/latest) в `inference/weights/`.
+2. Собрать образ и запустить:
+   ```bash
+   docker build -t sn-dcgan .
+   docker run --rm -p 8000:8000 sn-dcgan
+   ```
+
+После запуска открыть `http://localhost:8000/docs` или `http://localhost:8000/generate?n=16&seed=27`.
+
+| Запрос | Ответ |
+|---|---|
+| `GET /generate?n=1..16&seed=<int>` | PNG-сетка из `n` лиц; одинаковые `n` и `seed` дают одинаковую картинку |
+| `GET /health` | `{"status": "ok", "device": "cpu"}` |
+| `GET /docs` | интерактивная документация (Swagger UI) |
+
+**Скорость** на CPU Intel Core i5-10300H через Docker Desktop на Windows, 20 запросов подряд. Время всего запроса: генерация, кодирование в PNG и передача.
+
+| `n` | медиана | на изображение |
+|---|---|---|
+| 1 | 81 мс | 81 мс |
+| 16 | 0,88 с | 55 мс |
+
 ## Обучение
 
 Весь цикл собран в [pipeline.ipynb](pipeline.ipynb).
@@ -94,17 +126,22 @@ evaluate_checkpoint('checkpoints/history/checkpoint_3940.pt')  # бэкап
 
 ```
 src/
-  config.py          гиперпараметры (default_config=False)
-  data.py            препроцессинг, кэш, DataLoader
-  models.py          Generator, Discriminator, create_models
-  train.py           цикл обучения, EMA, чекпоинты, графики
-  fid.py             FID: InceptionV3, статистики, замер чекпоинта
-  export_weights.py  экспорт генератора для инференса
-  paths.py           пути проекта
+  config.py               гиперпараметры (default_config=False)
+  data.py                 препроцессинг, кэш, DataLoader
+  models.py               Generator, Discriminator, create_models
+  train.py                цикл обучения, EMA, чекпоинты, графики
+  fid.py                  FID: InceptionV3, статистики, замер чекпоинта
+  export_weights.py       экспорт генератора для инференса
+  paths.py                пути проекта
 inference/
-  generate.py        загрузка весов и генерация
-assets/              картинки для README
-pipeline.ipynb       данные -> обучение -> FID -> экспорт -> генерация
+  generate.py             загрузка весов и генерация
+  app.py                  FastAPI-сервис
+  requirements.txt        зависимости сервиса
+  requirements-torch.txt  CPU-сборка PyTorch для образа
+assets/                   картинки для README
+pipeline.ipynb            данные -> обучение -> FID -> экспорт -> генерация
+Dockerfile                образ сервиса инференса
+.dockerignore             что не отправлять в сборку
 ```
 
 ## Ограничения
