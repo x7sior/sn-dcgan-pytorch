@@ -1,0 +1,7 @@
+.git
+.vscode
+checkpoints/
+samples/
+data/
+inference/images/
+**/__pycache__/

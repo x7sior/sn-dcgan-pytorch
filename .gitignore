@@ -2,7 +2,6 @@
 checkpoints/
 samples/
 data/
-inference/__pycache__
 inference/images
 inference/weights
-src/__pycache__
+**/__pycache__/
